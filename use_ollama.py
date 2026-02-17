@@ -1,57 +1,49 @@
 import json
 from argparse import Namespace
 
-import requests
 from google.genai import types
+from ollama import chat
 
-from utils import TOOL_PROMPT, call_function, system_prompt
+from utils import TOOL_PROMPT, system_prompt
+from utils.call_function import available_functions_ollama
+
+
+def extract_json_object(s: str) -> dict:
+    start = s.find("{")
+    if start == -1:
+        return {"ValueError": f"Ollama did not return JSON: {s!r}"}
+    decoder = json.JSONDecoder()
+    obj, _end = decoder.raw_decode(s[start:])
+    return obj
 
 
 def use_ollama(messages: list[types.Content], args: Namespace):
-    def generate_with_ollama(messages: list[types.Content]) -> str:
-        formatted_messages = [
-            {"role": "system", "content": system_prompt + "\n" + TOOL_PROMPT}
-        ]
+    formatted_messages = [
+        {"role": "system", "content": system_prompt + "\n" + TOOL_PROMPT}
+    ]
 
-        for msg in messages:
-            if msg.parts:
-                content_text = "".join([part.text for part in msg.parts if part.text])
-                if msg.role:
-                    formatted_messages.append(
-                        {"role": msg.role, "content": content_text}
-                    )
+    for msg in messages:
+        parts_content = []
+        if msg.parts:
+            for part in msg.parts:
+                if part.text:
+                    parts_content.append(part.text)
+                elif part.function_response:
+                    result_str = json.dumps(part.function_response.response)
+                    parts_content.append(result_str)
 
-        r = requests.post(
-            "http://localhost:11434/api/chat",
-            json={
-                "model": "hf.co/unsloth/Qwen3-4B-GGUF:Q4_K_M",
-                "messages": formatted_messages,
-                "stream": False,
-            },
-            timeout=60,
-        )
-        r.raise_for_status()
-        return r.json()["message"]["content"]
+            content_text = "\n".join(parts_content)
 
-    def extract_json_object(s: str) -> dict:
-        start = s.find("{")
-        if start == -1:
-            raise ValueError(f"Ollama did not return JSON: {s!r}")
+            role = msg.role or ""
+            if any(part.function_response for part in msg.parts):
+                role = "tool"
 
-        decoder = json.JSONDecoder()
-        obj, _end = decoder.raw_decode(s[start:])
-        return obj
+            formatted_messages.append({"role": role, "content": content_text})
 
-    ollama_text = generate_with_ollama(messages)
-    tool_call = extract_json_object(ollama_text)
-    fc = types.FunctionCall(
-        name=tool_call.get("name"), args=tool_call.get("args") or {}
+    response = chat(
+        model="hf.co/unsloth/Qwen3-4B-GGUF:Q4_K_M",
+        messages=formatted_messages,
+        tools=available_functions_ollama,
     )
-    result = call_function(fc, verbose=args.verbose)
-    if (
-        not result.parts
-        or not result.parts[0].function_response
-        or result.parts[0].function_response.response is None
-    ):
-        raise RuntimeError("Empty function response")
-    return result.parts[0].function_response.response
+
+    return response

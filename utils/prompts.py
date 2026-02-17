@@ -12,7 +12,7 @@ All paths you provide should be relative to the working directory. You do not ne
 """
 
 TOOL_PROMPT = """
-You are a tool router. Respond with ONLY valid JSON (no markdown, no extra text).
+Respond with ONLY valid JSON (no markdown, no extra text).
 Schema:
 {"name": "<tool_name>", "args": {<named args>}}
 
@@ -21,4 +21,6 @@ Valid tool names:
 - get_files_info args: { "directory": "<path>" }
 - write_file args: { "file_path": "...", "content": "..." }
 - run_python_file args: { "file_path": "...", "args": ["..."] }
+
+Make sure to always check where you are with get_files_info before continuing
 """
